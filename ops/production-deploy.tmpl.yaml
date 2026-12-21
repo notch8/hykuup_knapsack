@@ -448,6 +448,11 @@ nginx:
         send_timeout 300s;
 
 
+        # For in-cluster scraping only; puma_stats stays public for Site24x7.
+        location = /monitoring/metrics {
+          return 404;
+        }
+
         location ~ (\.php|\.aspx|\.asp) {
         	return 404;
         }
