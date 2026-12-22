@@ -80,8 +80,8 @@ jobs:
           phase: before
           tenants: ${{ needs.determine-environment.outputs.smoke-tenant }}
           mtls_pem: ${{ secrets.SMOKE_MTLS_PEM }}
-          basic_auth_user: ${{ secrets.HYKU_BASIC_AUTH_USER }}
-          basic_auth_password: ${{ secrets.HYKU_BASIC_AUTH_PASSWORD }}
+          basic_auth_user: ${{ secrets.HYKU_BASIC_AUTH_USER || 'samvera' }}
+          basic_auth_password: ${{ secrets.HYKU_BASIC_AUTH_PASSWORD || 'hyku' }}
 
   # The shared workflow's setup step deploys github.event.workflow_run.head_sha, the commit
   # Build Test Lint tested, not the default branch.
@@ -114,8 +114,8 @@ jobs:
           tenants: ${{ needs.determine-environment.outputs.smoke-tenant }}
           namespace: ${{ needs.determine-environment.outputs.environment != 'production' && format('hykuup-knapsack-{0}', needs.determine-environment.outputs.environment) || '' }}
           mtls_pem: ${{ secrets.SMOKE_MTLS_PEM }}
-          basic_auth_user: ${{ secrets.HYKU_BASIC_AUTH_USER }}
-          basic_auth_password: ${{ secrets.HYKU_BASIC_AUTH_PASSWORD }}
+          basic_auth_user: ${{ secrets.HYKU_BASIC_AUTH_USER || 'samvera' }}
+          basic_auth_password: ${{ secrets.HYKU_BASIC_AUTH_PASSWORD || 'hyku' }}
           kubeconfig: ${{ secrets.KUBECONFIG_FILE }}
 
   # A job here, not a separate workflow triggered by this one: a second workflow_run hop reports
