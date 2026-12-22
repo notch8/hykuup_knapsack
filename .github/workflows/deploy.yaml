@@ -37,6 +37,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       environment: ${{ steps.set.outputs.environment }}
+      smoke-tenant: ${{ steps.smoke.outputs.tenant }}
     steps:
       - id: set
         name: Map branch or input to the target environment
@@ -53,10 +54,41 @@ jobs:
             esac
           fi
 
+      - id: smoke
+        name: Pick the tenant to smoke test
+        env:
+          ENVIRONMENT: ${{ steps.set.outputs.environment }}
+        run: |
+          case "$ENVIRONMENT" in
+            dev) echo "tenant=https://qa1.hykuup-knapsack-dev.notch8.cloud" >> "$GITHUB_OUTPUT" ;;
+            staging) echo "tenant=https://sandbox.hykuup-knapsack-staging.notch8.cloud" >> "$GITHUB_OUTPUT" ;;
+            production) echo "tenant=https://demo.hykuup.com" >> "$GITHUB_OUTPUT" ;;
+          esac
+
+  # No environment on production, whose reviewers would have to approve each smoke job.
+  smoke-before:
+    needs: determine-environment
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: ${{ needs.determine-environment.outputs.environment != 'production' && needs.determine-environment.outputs.environment || '' }}
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: notch8/actions/smoke@fadd10e6c1743a8461dd0bfed06a75b620d213de # v1.0.20
+        with:
+          phase: before
+          tenants: ${{ needs.determine-environment.outputs.smoke-tenant }}
+          mtls_pem: ${{ secrets.SMOKE_MTLS_PEM }}
+          basic_auth_user: ${{ secrets.HYKU_BASIC_AUTH_USER || 'samvera' }}
+          basic_auth_password: ${{ secrets.HYKU_BASIC_AUTH_PASSWORD || 'hyku' }}
+
   # The shared workflow's setup step deploys github.event.workflow_run.head_sha, the commit
   # Build Test Lint tested, not the default branch.
   deploy:
-    needs: determine-environment
+    needs: [determine-environment, smoke-before]
+    # Deploys even when smoke-before fails.
+    if: ${{ !cancelled() && needs.determine-environment.result == 'success' }}
     concurrency:
       group: deploy-${{ needs.determine-environment.outputs.environment }}
       cancel-in-progress: false
@@ -65,11 +97,32 @@ jobs:
     with:
       environment: ${{ needs.determine-environment.outputs.environment }}
 
+  # Production skips the 500 scan: its kubeconfig needs the environment's approval.
+  smoke:
+    needs: [determine-environment, deploy]
+    if: ${{ !cancelled() && needs.deploy.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: ${{ needs.determine-environment.outputs.environment != 'production' && needs.determine-environment.outputs.environment || '' }}
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: notch8/actions/smoke@fadd10e6c1743a8461dd0bfed06a75b620d213de # v1.0.20
+        with:
+          phase: after
+          tenants: ${{ needs.determine-environment.outputs.smoke-tenant }}
+          namespace: ${{ needs.determine-environment.outputs.environment != 'production' && format('hykuup-knapsack-{0}', needs.determine-environment.outputs.environment) || '' }}
+          mtls_pem: ${{ secrets.SMOKE_MTLS_PEM }}
+          basic_auth_user: ${{ secrets.HYKU_BASIC_AUTH_USER || 'samvera' }}
+          basic_auth_password: ${{ secrets.HYKU_BASIC_AUTH_PASSWORD || 'hyku' }}
+          kubeconfig: ${{ secrets.KUBECONFIG_FILE }}
+
   # A job here, not a separate workflow triggered by this one: a second workflow_run hop reports
   # the default branch as its branch, so a production filter there never matches.
   publish-release:
     needs: deploy
-    if: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_branch == 'production' }}
+    if: ${{ !cancelled() && needs.deploy.result == 'success' && github.event_name == 'workflow_run' && github.event.workflow_run.head_branch == 'production' }}
     permissions:
       actions: read
       contents: write
