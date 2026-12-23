@@ -14,3 +14,4 @@ override_gem 'hyrax-doi', github: 'samvera-labs/hyrax-doi', tag: 'v0.3.0'
 
 ensure_gem "rubocop-rake"
 ensure_gem "rubocop-rspec"
+override_gem "bulkrax", "~> 10.0.3"
